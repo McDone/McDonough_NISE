@@ -13,7 +13,19 @@ from rdkit.Chem import AllChem
 def main(input_pdb_path, output_pdb_path, smiles_string):
 
     # Load protein into Prody object.
-    prot = pr.parsePDB(input_pdb_path)
+    # Owen - changed to MMCIF or PDB depending on input type
+    input_path = Path(input_pdb_path)
+    suffix = input_path.suffix.lower()
+
+    if suffix in {".cif", ".mmcif"}:
+        prot = pr.parseMMCIF(str(input_path))
+    elif suffix == ".pdb":
+        prot = pr.parsePDB(str(input_path))
+    else:
+        raise ValueError(
+            f"Unsupported structure format '{suffix}' for {input_path}. "
+            "Expected .pdb, .cif, or .mmcif."
+        )
 
     # Extract protein and ligand information into separate objects.
     prot_only = prot.select('protein').copy()

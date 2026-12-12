@@ -32,6 +32,14 @@ from LASErMPNN.run_batch_inference import _run_inference, output_protein_structu
 from utility_scripts.burial_calc import compute_fast_ligand_burial_mask
 from utility_scripts.calc_symmetry_aware_rmsd import _main as calc_rmsd
 
+# Owen - making sure the GPUs are actually utilizing their tensor cores
+print("Loaded NISE module:", __file__, flush=True)
+torch.set_float32_matmul_precision("high")
+print(
+    "Float32 matmul precision:",
+    torch.get_float32_matmul_precision(),
+    flush=True,
+)
 
 def compute_objective_function(confidence_metrics_dict: dict, objective_function: str) -> float:
     """
@@ -468,7 +476,39 @@ def main(use_wandb, reduce_executable_path, reduce_hetdict_path, **kwargs):
 
     design_campaign = DesignCampaign(**kwargs)
 
-    for iidx in range(design_campaign.num_iterations):
+    #Owen input to track iteration progress#######
+    total_iterations = design_campaign.num_iterations
+    campaign_start = time.monotonic()
+    old_score: float | None = None
+
+    print(
+        f"[NISE progress] starting campaign: "
+        f"{total_iterations} iterations planned",
+        flush=True,
+    )
+
+    for iidx in range(total_iterations):
+
+        iteration_number = iidx + 1
+        # Estimate remaining time from completed iterations.
+        if iidx == 0:
+            eta = "unknown"
+        else:
+            elapsed_seconds = time.monotonic() - campaign_start
+            average_seconds = elapsed_seconds / iidx
+            remaining_seconds = average_seconds * (total_iterations - iidx)
+            eta = time.strftime(
+                "%H:%M:%S",
+                time.gmtime(remaining_seconds),
+            )
+
+        print(
+            f"[NISE progress] starting iteration "
+            f"{iteration_number}/{total_iterations} "
+            f"(ETA {eta})",
+            flush=True,
+        )
+        ########################################
 
         # Run laser on all backbone queue inputs.
         all_sampled_proteins, backbone_sample_indices, sampled_backbone_path, all_sampled_sequences = [], [], [], []
@@ -534,6 +574,8 @@ def main(use_wandb, reduce_executable_path, reduce_hetdict_path, **kwargs):
         with open(sampling_subdir / 'backbone_queue.txt', 'w') as f:
             f.write('\n'.join([f"{x[1]}\t{x[0]}" for x in design_campaign.backbone_queue]))
 
+        avg_score=np.mean([x[1] for x in design_campaign.backbone_queue]) # From Owen
+
         iidx_data = {
             'sampled_backbone_path': sampled_backbone_path,
             'laser_nll': laser_nll,
@@ -550,6 +592,44 @@ def main(use_wandb, reduce_executable_path, reduce_hetdict_path, **kwargs):
         iidx_dataframe.to_pickle(design_campaign.sampling_dataframe_path / f'iter_{iidx}_data.pkl')
 
         design_campaign.log(use_wandb, iidx_dataframe)
+
+        if avg_score != 0: #Owen from Maple
+            if (
+                old_score is not None
+                and round(avg_score, 3) == round(old_score, 3)
+                and round(avg_score, 3) > 1.75
+                and iidx > 5
+            ):
+                break
+            old_score = float(avg_score)
+        elif iidx >= 5: #after 5 rounds of score being 0, give up
+            break
+
+        #More Owen##############################
+        elapsed_seconds = time.monotonic() - campaign_start
+        completed = iteration_number
+        percent = 100.0 * completed / total_iterations
+
+        print(
+            f"[NISE progress] completed iteration "
+            f"{completed}/{total_iterations} "
+            f"({percent:.1f}%, elapsed "
+            f"{time.strftime('%H:%M:%S', time.gmtime(elapsed_seconds))})",
+            flush=True,
+        )
+    total_elapsed_seconds = time.monotonic() - campaign_start
+    completion_percent = (100.0 if total_iterations == 0 else 100.0 * total_iterations / total_iterations)
+    print(
+        f"[NISE progress] campaign completed: "
+        f"{total_iterations}/{total_iterations} (100.0%)",
+        flush=True,
+    )
+    print(
+        f"[NISE progress] total runtime: "
+        f"{time.strftime('%H:%M:%S', time.gmtime(total_elapsed_seconds))}",
+        flush=True,
+    )
+    ########################################
 
 
 if __name__ == "__main__":
@@ -581,7 +661,7 @@ if __name__ == "__main__":
 
         input_dir = Path('./debug/').resolve(),
 
-        ligand_3lc = 'GG2', # Should match CCD code if using reduce.
+        ligand_3lc = 'CLR', # Should match CCD code if using reduce.
         ligand_rmsd_mask_atoms = set(), # Atoms to IGNORE in RMSD calculation. 
         ligand_atoms_enforce_buried = set(), # Atoms to enforce remain buried inside convex hull when selecting new backbones.
         ligand_atoms_enforce_exposed = set(), # Atoms to enforce remain exposed relative to the convex hull when selecting new backbones. I would suggest only using this for linker regions attached to your ligand or clearly exposed charged polar groups.

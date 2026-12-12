@@ -42,7 +42,7 @@ sys.path.insert(0, str(NISE_DIRECTORY_PATH))
 DEFAULT_MODEL_CHECKPOINT = (
     NISE_DIRECTORY_PATH / "LASErMPNN" / "model_weights" / "laser_weights_0p1A_nothing_heldout.pt"
 )
-DEFAULT_BOLTZ_EXECUTABLE = NISE_DIRECTORY_PATH / ".venv" / "bin" / "boltz"
+DEFAULT_BOLTZ_EXECUTABLE = "apptainer exec /mnt/scratch/user/omcdonough/uplifting-biomolecular-modeling/boltz2.sif python"
 DEFAULT_REDUCE_HETDICT = NISE_DIRECTORY_PATH / "reduce_wwPDB_het_dict_two_letter_bug_fixed.txt"
 
 OBJECTIVE_FUNCTIONS = [
@@ -616,7 +616,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Import the unmodified design-campaign logic only when we are actually
     # ready to run, so that `-h` / `--dry-run` work even outside the full env.
-    import run_nise_boltz2x as nise
+    import NISE.run_nise_boltz2x as nise
     nise.main(**params)
     return 0
 
